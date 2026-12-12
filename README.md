@@ -1,52 +1,39 @@
-# Money Mind AI – Full-stack Expense Manager
+# Money Mind AI
 
-A capstone-ready full-stack starter with a responsive frontend, Express backend, SQLite database, user authentication and expense-management APIs.
+A personal finance dashboard for tracking transactions, setting budgets, reviewing spending insights, and building savings goals.
 
-## Technology stack
-- Frontend: HTML, CSS, JavaScript, Chart.js
-- Backend: Node.js and Express
-- Database: SQLite (`better-sqlite3`), stored locally in `data/money_mind.db`
-- Authentication: bcrypt password hashing + JWT sessions
+## Stack
+- Frontend: HTML, CSS, JavaScript, Chart.js, and Supabase JavaScript client
+- Static server: Node.js and Express
+- Authentication and database: Supabase Auth and Postgres
 
-## Requirements
-- Node.js 18 or later
-- Visual Studio Code
+Supabase stores and secures user data. Express serves the website; it does not host the database or run the Supabase service.
 
-## Run in VS Code (Windows)
-1. Extract `Money-Mind-AI-FullStack.zip`.
-2. Open the extracted folder in VS Code.
-3. Open Terminal → New Terminal.
-4. Run `npm.cmd install`
-5. Copy `.env.example` to `.env`. Change `JWT_SECRET` to a long random secret.
-6. Run `npm.cmd start`
-7. Open `http://localhost:5000` in your browser.
-8. Register a new account. Then add transactions, budgets and savings goals.
+## Supabase setup
+1. Create a Supabase project.
+2. In the Supabase SQL Editor, run [`supabase/schema.sql`](./supabase/schema.sql). It creates the tables, indexes, Row Level Security policies, and savings contribution function.
+3. In Project Settings → API Keys, copy the **Project URL** and **Publishable key** into [`public/config.js`](./public/config.js).
+   - The publishable key is intended for browser use. Never put a `service_role` or secret key in this file.
+4. In Authentication → URL Configuration, set the local Site URL to `http://localhost:5000`. Add the production site URL when deploying.
+5. Email/password sign-in is used. If email confirmation is enabled, users must confirm their email before logging in.
 
-If PowerShell blocks `npm`, use `npm.cmd` as shown above.
+All application tables enforce per-user access with RLS. Keep those policies enabled; do not grant anonymous access to finance records.
 
-## Database
-The server creates the `data` folder and SQLite database automatically on first start. Tables:
-- `users`
-- `transactions`
-- `budgets`
-- `goals`
+## Run locally
+Requirements: Node.js 18 or later.
 
-Each API query scopes records to the authenticated user. The database file is local to the computer running the server.
+1. Run `npm.cmd install` in PowerShell.
+2. Optionally copy `.env.example` to `.env` to set the Express port.
+3. Run `npm.cmd start`.
+4. Open `http://localhost:5000` and create an account.
 
-## API overview
-- `POST /api/auth/register` – create account
-- `POST /api/auth/login` – log in
-- `GET /api/auth/me` – current user
-- `GET/POST /api/transactions` – list/create transactions
-- `PUT/DELETE /api/transactions/:id` – update/delete transaction
-- `GET/POST/DELETE /api/budgets` – list/upsert/remove budgets
-- `GET/POST /api/goals` – list/create goals
-- `PATCH /api/goals/:id/contribute` – add savings
-- `DELETE /api/goals/:id` – delete goal
-- `GET /api/health` – server/database health check
+The app's frontend loads Supabase JS and Chart.js from CDNs, so internet access is required.
 
-## Capstone notes and limitations
-- This is a local development app. SQLite is a real database, but it is stored on the server computer and is not cloud-hosted.
-- The insights page uses rule-based calculations from transaction data. It is not a live generative AI integration. A real AI integration should be called from a secured backend and must not expose API keys in browser code.
-- Before public deployment, use a strong unique `JWT_SECRET`, HTTPS, secure production configuration, rate limiting, validation, backups and privacy/security review.
-- Chart.js and Google Fonts are loaded from CDNs, so those visual assets need internet access.
+## Deployment
+Deploy the Express static server to a Node.js host, then set the Supabase Auth Site URL and allowed redirect URLs to that host. Supabase provides the database and authentication; this project does not deploy the Express server to Supabase.
+
+## Data migration
+The Supabase project starts with empty tables. Existing SQLite records are not automatically copied; export and import them only if you need to preserve local data.
+
+## Finance note
+Insights are rule-based educational observations, not professional financial advice or a live generative AI service.

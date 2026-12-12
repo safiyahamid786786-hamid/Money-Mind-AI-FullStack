@@ -8,6 +8,7 @@
   <title>Money Mind AI — Your personal finance space</title>
   <link rel="stylesheet" href="style.css">
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 </head>
 <body>
 <a class="skip-link" id="skipLink" href="#authForm">Skip to content</a>
@@ -24,7 +25,7 @@
       <button class="primary full" id="authSubmit">Log in</button>
     </form>
     <p class="switch" id="authSwitch">New here? <button type="button" id="switchAuth">Create an account</button></p>
-    <p class="tiny">Your account data is stored in the local SQLite database on this server.</p>
+    <p class="tiny">Your account data is stored securely in your Supabase project.</p>
   </main>
 </div>
 <div id="appScreen" class="hidden">
@@ -91,6 +92,7 @@
   </form>
 </div>
 <div id="toast" role="status" aria-live="polite"></div>
+<script src="config.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

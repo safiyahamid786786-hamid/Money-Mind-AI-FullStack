@@ -1,20 +1,60 @@
 const $=id=>document.getElementById(id);
-const API="/api";let token=localStorage.getItem("mm_token"),currentUser=null,transactions=[],budgets=[],goals=[],authMode="login",cashChart,catChart;
+const supabaseConfig=window.MONEY_MIND_SUPABASE;
+const supabaseClient=window.supabase&&supabaseConfig?.url&&supabaseConfig?.publishableKey?window.supabase.createClient(supabaseConfig.url,supabaseConfig.publishableKey):null;
+let currentUser=null,transactions=[],budgets=[],goals=[],authMode="login",cashChart,catChart;
 const categories=["Food","Transport","Shopping","Bills","Health","Entertainment","Education","Salary","Freelance","Other"];
 const icons={Food:"🍜",Transport:"🚕",Shopping:"🛍️",Bills:"💡",Health:"💊",Entertainment:"🎬",Education:"📚",Salary:"💼",Freelance:"💻",Other:"✦"};
 const money=n=>new Intl.NumberFormat("en-IN",{style:"currency",currency:"INR",maximumFractionDigits:0}).format(Number(n)||0);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 function toast(s){$("toast").textContent=s;$("toast").classList.add("show");setTimeout(()=>$("toast").classList.remove("show"),2400)}
-async function api(path,opts={}){let res=await fetch(API+path,{...opts,headers:{"Content-Type":"application/json",...(token?{Authorization:"Bearer "+token}:{}),...(opts.headers||{})}});let data=await res.json().catch(()=>({}));if(!res.ok){if(res.status===401&&token){logout(false)}throw Error(data.error||"Something went wrong")}return data}
+function authUser(user){return user?{id:user.id,name:user.user_metadata?.name||user.email?.split("@")[0]||"My account",email:user.email||""}:null}
+async function api(path,opts={}){
+ if(!supabaseClient)throw Error("Supabase is not configured. Add the project URL and publishable key to public/config.js.");
+ const method=opts.method||"GET",body=opts.body?JSON.parse(opts.body):{};
+ let result;
+ if(path==="/auth/login"&&method==="POST"){
+  result=await supabaseClient.auth.signInWithPassword({email:body.email,password:body.password});
+  if(result.error)throw Error(result.error.message);
+  return{session:result.data.session,user:authUser(result.data.user)};
+ }
+ if(path==="/auth/register"&&method==="POST"){
+  result=await supabaseClient.auth.signUp({email:body.email,password:body.password,options:{data:{name:body.name}}});
+  if(result.error)throw Error(result.error.message);
+  return{session:result.data.session,user:authUser(result.data.user)};
+ }
+ const[,resource,id,action]=path.split("/");
+ if(resource==="transactions"){
+  if(!id&&method==="GET")result=await supabaseClient.from("transactions").select("*").order("date",{ascending:false}).order("id",{ascending:false});
+  else if(!id&&method==="POST")result=await supabaseClient.from("transactions").insert({...body,user_id:currentUser.id}).select().single();
+  else if(id&&method==="PUT")result=await supabaseClient.from("transactions").update(body).eq("id",Number(id)).select().single();
+  else if(id&&method==="DELETE")result=await supabaseClient.from("transactions").delete().eq("id",Number(id)).select("id").single();
+ }else if(resource==="budgets"){
+  if(!id&&method==="GET")result=await supabaseClient.from("budgets").select("*").order("category");
+  else if(!id&&method==="POST")result=await supabaseClient.from("budgets").upsert({...body,user_id:currentUser.id},{onConflict:"user_id,category"}).select().single();
+  else if(id&&method==="DELETE")result=await supabaseClient.from("budgets").delete().eq("id",Number(id)).select("id").single();
+ }else if(resource==="goals"){
+  if(!id&&method==="GET")result=await supabaseClient.from("goals").select("*").order("id",{ascending:false});
+  else if(!id&&method==="POST")result=await supabaseClient.from("goals").insert({...body,user_id:currentUser.id}).select().single();
+  else if(id&&method==="DELETE")result=await supabaseClient.from("goals").delete().eq("id",Number(id)).select("id").single();
+  else if(id&&action==="contribute"&&method==="PATCH"){
+   result=await supabaseClient.rpc("contribute_to_goal",{p_goal_id:Number(id),p_amount:Number(body.amount)});
+   if(!result.error&&!result.data?.length)throw Error("Savings goal not found.");
+   if(!result.error)return result.data[0];
+  }
+ }
+ if(!result)throw Error("Unsupported Supabase request.");
+ if(result.error)throw Error(result.error.message);
+ return result.data;
+}
 function showAuth(){ $("authScreen").classList.remove("hidden");$("appScreen").classList.add("hidden");$("skipLink").href="#authForm"}
 function showApp(){ $("authScreen").classList.add("hidden");$("appScreen").classList.remove("hidden");$("skipLink").href="#mainContent";$("userName").textContent=currentUser.name;$("userEmail").textContent=currentUser.email;$("today").textContent=new Date().toLocaleDateString("en-IN",{day:"numeric",month:"short",year:"numeric"});loadAll()}
 function setAuthMode(mode){authMode=mode;$("authTitle").textContent=mode==="login"?"Welcome back":"Create your account";$("authSub").textContent=mode==="login"?"Log in to manage your money mindfully.":"Start building healthier money habits today.";$("nameLabel").classList.toggle("hidden",mode==="login");$("authName").required=mode==="register";$("authSubmit").textContent=mode==="login"?"Log in":"Create account";$("authSwitch").innerHTML=mode==="login"?'New here? <button type="button" id="switchAuth">Create an account</button>':'Already have an account? <button type="button" id="switchAuth">Log in</button>';$("switchAuth").onclick=()=>setAuthMode(mode==="login"?"register":"login")}
 $("switchAuth").onclick=()=>setAuthMode("register");
-$("authForm").onsubmit=async e=>{e.preventDefault();try{let body={email:$("authEmail").value,password:$("authPassword").value};if(authMode==="register")body.name=$("authName").value;let result=await api("/auth/"+(authMode==="login"?"login":"register"),{method:"POST",body:JSON.stringify(body)});token=result.token;currentUser=result.user;localStorage.setItem("mm_token",token);showApp();toast(authMode==="login"?"Welcome back!":"Account created successfully")}catch(err){toast(err.message)}};
-async function logout(show=true){token=null;currentUser=null;localStorage.removeItem("mm_token");showAuth();if(show)toast("You have logged out")}
+$("authForm").onsubmit=async e=>{e.preventDefault();try{let body={email:$("authEmail").value,password:$("authPassword").value};if(authMode==="register")body.name=$("authName").value;let result=await api("/auth/"+(authMode==="login"?"login":"register"),{method:"POST",body:JSON.stringify(body)});if(!result.session){$("authPassword").value="";toast("Account created. Check your email to confirm your address, then log in.");return}currentUser=result.user;$("authPassword").value="";showApp();toast(authMode==="login"?"Welcome back!":"Account created successfully")}catch(err){toast(err.message)}};
+async function logout(show=true){if(supabaseClient){let{error}=await supabaseClient.auth.signOut();if(error){toast(error.message);return}}currentUser=null;showAuth();if(show)toast("You have logged out")}
 $("logout").onclick=()=>logout();
-async function loadAll(){try{let [me,t,b,g]=await Promise.all([api("/auth/me"),api("/transactions"),api("/budgets"),api("/goals")]);currentUser=me.user;transactions=t;budgets=b;goals=g;$("userName").textContent=currentUser.name;$("userEmail").textContent=currentUser.email;renderAll()}catch(e){toast(e.message)}}
-function totals(){let inc=transactions.filter(t=>t.type==="income").reduce((s,t)=>s+t.amount,0),exp=transactions.filter(t=>t.type==="expense").reduce((s,t)=>s+t.amount,0);return{inc,exp,rate:inc?Math.max(0,Math.round((inc-exp)/inc*100)):0}}
+async function loadAll(){try{let{data,error}=await supabaseClient.auth.getUser();if(error)throw Error(error.message);if(!data.user){currentUser=null;showAuth();return}currentUser=authUser(data.user);let[t,b,g]=await Promise.all([api("/transactions"),api("/budgets"),api("/goals")]);transactions=t;budgets=b;goals=g;$("userName").textContent=currentUser.name;$("userEmail").textContent=currentUser.email;renderAll()}catch(e){toast(e.message)}}
+function totals(){let inc=transactions.filter(t=>t.type==="income").reduce((s,t)=>s+Number(t.amount),0),exp=transactions.filter(t=>t.type==="expense").reduce((s,t)=>s+Number(t.amount),0);return{inc,exp,rate:inc?Math.max(0,Math.round((inc-exp)/inc*100)):0}}
 function row(t,actions=false){return `<div class="tx-row"><div class="tx-icon">${icons[t.category]||"✦"}</div><div class="tx-meta"><b>${esc(t.name)}</b><small>${esc(t.category)} · ${esc(t.date)}</small></div><div class="amount ${t.type}">${t.type==="income"?"+":"−"}${money(t.amount)}</div>${actions?`<div class="row-actions"><button data-edit="${t.id}">Edit</button><button data-del="${t.id}">Delete</button></div>`:""}</div>`}
 function renderAll(){let t=totals();$("balance").textContent=money(t.inc-t.exp);$("income").textContent=money(t.inc);$("expenses").textContent=money(t.exp);$("rate").textContent=t.rate+"%";$("recent").innerHTML=transactions.slice(0,5).map(x=>row(x)).join("")||'<p class="muted">No transactions yet. Add your first one.</p>';renderTx();renderBudgets();renderGoals();renderInsights();renderCharts()}
 function renderTx(){let q=($("search").value||"").toLowerCase(),type=$("filterType").value;let list=transactions.filter(t=>(t.name+" "+t.category).toLowerCase().includes(q)&&(type==="all"||t.type===type));$("txList").innerHTML=list.map(t=>row(t,true)).join("")||'<p class="muted">No matching transactions.</p>'}
@@ -33,4 +73,4 @@ $("quickAdd").onclick=$("newTx").onclick=()=>openTx();
 $("newBudget").onclick=()=>openModal("Set monthly budget",selectField("Category","fCategory",categories.slice(0,8))+field("Monthly limit (₹)","fAmount","number",true,'min="1"'),async()=>api("/budgets",{method:"POST",body:JSON.stringify({category:$("fCategory").value,amount:Number($("fAmount").value)})}));
 $("newGoal").onclick=()=>openModal("Create savings goal",field("Goal name","fName")+field("Target amount (₹)","fTarget","number",true,'min="1"')+field("Already saved (₹)","fSaved","number",false,'min="0" value="0"'),async()=>api("/goals",{method:"POST",body:JSON.stringify({name:$("fName").value,target:Number($("fTarget").value),saved:Number($("fSaved").value||0)})}));
 $("closeModal").onclick=$("cancelModal").onclick=()=>$("modalBg").classList.remove("open");
-(async()=>{if(token){try{let r=await api("/auth/me");currentUser=r.user;showApp()}catch{showAuth()}}else showAuth()})();
+(async()=>{if(!supabaseClient){showAuth();$("authSub").textContent="Supabase is not configured. Add the project URL and publishable key to public/config.js.";$("authSubmit").disabled=true;return}try{let{data,error}=await supabaseClient.auth.getSession();if(error)throw Error(error.message);if(data.session?.user){currentUser=authUser(data.session.user);showApp()}else showAuth()}catch(error){showAuth();toast(error.message)}})();
